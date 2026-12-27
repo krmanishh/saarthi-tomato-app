@@ -7,7 +7,7 @@ services:
   - type: web
     name: saarthi
     runtime: docker
-    plan: starter          # always on. A sleeping free server also stops dispatch.
+    plan: free
     healthCheckPath: /health
     envVars:
       - { key: DATABASE_URL, fromDatabase: { name: saarthi-db, property: connectionString } }
