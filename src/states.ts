@@ -1,7 +1,8 @@
 import type { Role } from "./auth.js";
 import { logEvent, type Db } from "./db.js";
 import { conflict, forbidden } from "./error.js";
-import type { Order, Status } from "./orders.ts";
+import { etaSeconds } from "./eta.js";
+import type { Order, Status } from "./orders.js";
 
 /**
  * STATE PATTERN. Each status is a class that knows its own rules:
@@ -36,6 +37,18 @@ class Accepted extends OrderState {
         "PAYMENT_REQUIRED",
         "The order can be accepted only after payment",
       );
+  }
+  override async onEnter(db: Db, order: Order) {
+    // our promise to the customer: first ETA + 10 minutes
+    const promised = new Date(
+      Date.now() + (etaSeconds(order, null)! + 600) * 1000,
+    );
+    return (
+      await db.query(
+        "UPDATE orders SET promised_at = $2 WHERE id = $1 RETURNING *",
+        [order.id, promised],
+      )
+    ).rows[0];
   }
 }
 

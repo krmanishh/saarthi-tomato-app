@@ -1,13 +1,23 @@
 import Fastify from "fastify";
 import { authRoutes } from "./auth.js";
 import { migrate, pool, redis } from "./db.js";
+import { dispatchRoutes, startWorker } from "./dispatch.js";
 import { AppError, installErrors } from "./error.js";
 import { evalRoutes } from "./eval.js";
 import { orderRoutes } from "./orders.js";
 import { paymentRoutes } from "./payments.js";
 import { riderRoutes } from "./riders.js";
+import { supportRoutes } from "./support.js";
+import { trackingRoutes } from "./tracking.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({
+  // Log the path only: a tracking link can carry ?token=, and tokens must not end up in logs
+  logger: {
+    serializers: {
+      req: (req) => ({ method: req.method, url: req.url.split("?")[0] }),
+    },
+  },
+});
 installErrors(app); // before the routes
 
 // Keep the raw bytes: the payment signature is calculated over them
@@ -29,6 +39,9 @@ await app.register(evalRoutes);
 await app.register(riderRoutes);
 await app.register(orderRoutes);
 await app.register(paymentRoutes);
+await app.register(dispatchRoutes);
+await app.register(trackingRoutes);
+await app.register(supportRoutes);
 
 app.get("/health", async () => {
   await pool.query("SELECT 1");
@@ -36,4 +49,5 @@ app.get("/health", async () => {
 });
 
 await migrate(); // create the tables first, then accept requests
+startWorker(); // reads the dispatch queue, outside every HTTP request
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });

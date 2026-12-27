@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { requireRole, type Actor } from "./auth.js";
 import { logEvent, pool, redis, tx, type Db } from "./db.js";
 import { AppError, checkId, conflict, forbidden, notFound } from "./error.js";
+import { enqueueDispatch } from "./queue.js";
 import { checkRole, transition } from "./states.js";
 
 export const STATUSES = [
@@ -196,7 +197,11 @@ async function changeStatus(actor: Actor, id: string, to: Status) {
       changed: true,
     };
   });
-  if (changed) await announce(id); // only AFTER the commit. READY will also start dispatch here, next piece
+  if (changed) {
+    // only AFTER the commit, so nobody acts on something that could still roll back
+    await announce(id);
+    if (to === "READY") await enqueueDispatch(id); // the request ends here, the worker does the rest
+  }
   return order;
 }
 

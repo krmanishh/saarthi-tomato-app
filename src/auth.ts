@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { SignJWT, jwtVerify } from "jose";
-import { pool } from "./db.js";
+import { pool, redis } from "./db.js";
 import { AppError } from "./error.js";
 
 export type Role = "customer" | "restaurant" | "rider" | "admin";
@@ -33,7 +33,24 @@ export async function verifyToken(token = ""): Promise<Actor> {
   }
 }
 
-/** Route guard. requireRole() = anyone signed in, requireRole('rider') = riders only */
+/** BONUS: rate limiting. One Redis counter per person per time window, so it works across many servers */
+export async function rateLimit(who: string, max: number, windowSec: number) {
+  const counter = `rate:${who}:${Math.floor(Date.now() / 1000 / windowSec)}`;
+  const result = await redis
+    .multi()
+    .incr(counter)
+    .expire(counter, windowSec)
+    .exec()
+    .catch(() => null);
+  const count = Number(result?.[0]?.[1] ?? 0); // Redis down: let the request through
+  if (count > max)
+    throw new AppError(
+      429,
+      "RATE_LIMITED",
+      `Too many requests. The limit is ${max} per ${windowSec} seconds`,
+    );
+}
+
 export const requireRole =
   (...roles: Role[]) =>
   async (req: FastifyRequest) => {
@@ -47,6 +64,7 @@ export const requireRole =
         `This needs role: ${roles.join(" or ")}`,
       );
     }
+    await rateLimit(req.actor.id, 1000, 10);
   };
 
 type NewUser = {

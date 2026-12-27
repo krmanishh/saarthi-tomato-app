@@ -14,10 +14,15 @@ export const pool = new pg.Pool({
 pool.on("error", (err) => console.error("postgres:", err.message));
 
 // Redis = speed (rider locations, job queue, live updates)
-export const redis = new Redis(
-  process.env.REDIS_URL ?? "redis://localhost:6379",
-);
-redis.on("error", (err) => console.error("redis:", err.message));
+// If Redis is down, a request gives up after 2 tries instead of hanging. The worker (null) keeps waiting
+export function connectRedis(retries: number | null = 2) {
+  const client = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+    maxRetriesPerRequest: retries,
+  });
+  client.on("error", (err) => console.error("redis:", err.message));
+  return client;
+}
+export const redis = connectRedis();
 
 export type Db = Pick<pg.PoolClient, "query">;
 
