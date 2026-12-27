@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { createUser, signToken, type Role } from "./auth.js";
+import { createUser, hash, signToken, type Role } from "./auth.js";
+import { pool } from "./db.js";
 import { savePing } from "./riders.js";
 
 type Body = {
@@ -11,6 +12,40 @@ type Body = {
 };
 
 const count = { type: "integer", minimum: 0, maximum: 1000, default: 0 };
+
+/** Demo logins for reviewers. This password is public on purpose, so these accounts work only when EVAL_HOOKS=true */
+const DEMO_PASSWORD = "demo-saarthi-2026";
+const DEMO_USERS = (["customer", "restaurant", "rider"] as const).map(
+  (role) => ({
+    role,
+    name: `Demo ${role}`,
+    email: `${role}@demo.example.com`,
+    lat: 12.9716,
+    lng: 77.5946,
+  }),
+);
+
+export async function seedDemoUsers() {
+  if (process.env.EVAL_HOOKS !== "true") {
+    // Hooks are off: nobody may log in with the public password any more
+    await pool.query(
+      "UPDATE users SET password_hash = NULL WHERE email = ANY($1)",
+      [DEMO_USERS.map((u) => u.email)],
+    );
+    return;
+  }
+  for (const user of DEMO_USERS) {
+    await createUser({ ...user, password: DEMO_PASSWORD }).catch(
+      async (err) => {
+        if (err.code !== "23505") throw err; // 23505 = already there, so just set the password
+        await pool.query(
+          "UPDATE users SET password_hash = $2 WHERE email = $1 AND role = $3",
+          [user.email, await hash(DEMO_PASSWORD), user.role],
+        );
+      },
+    );
+  }
+}
 
 /** Test hook from the brief. It gives tokens to anyone, so it exists only when EVAL_HOOKS=true */
 export async function evalRoutes(app: FastifyInstance) {

@@ -42,6 +42,14 @@ check(
   (await api("GET", "/api/auth/me", made.body.token)).body.role === "customer",
 );
 
+for (const role of ["customer", "restaurant", "rider"]) {
+  check(
+    `the demo ${role} from the README can log in`,
+    (await login(`${role}@demo.example.com`, "demo-saarthi-2026")).body.role ===
+      role,
+  );
+}
+
 const lost = await api("GET", "/api/nowhere");
 check(
   "unknown routes use the same error format",

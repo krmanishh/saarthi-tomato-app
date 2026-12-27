@@ -122,7 +122,10 @@ const slowHash = promisify(scrypt) as (
   length: number,
 ) => Promise<Buffer>;
 
-async function hash(password: string, salt = randomBytes(16).toString("hex")) {
+export async function hash(
+  password: string,
+  salt = randomBytes(16).toString("hex"),
+) {
   return `${salt}:${(await slowHash(password, salt, 32)).toString("hex")}`;
 }
 

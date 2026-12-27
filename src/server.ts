@@ -4,7 +4,7 @@ import { migrate, pool, redis } from "./db.js";
 import { dispatchRoutes, startWorker } from "./dispatch.js";
 import { installDocs } from "./docs.js";
 import { AppError, installErrors } from "./error.js";
-import { evalRoutes } from "./eval.js";
+import { evalRoutes, seedDemoUsers } from "./eval.js";
 import { opsRoutes } from "./ops.js";
 import { orderRoutes } from "./orders.js";
 import { paymentRoutes } from "./payments.js";
@@ -55,6 +55,7 @@ app.get("/health", async () => {
 
 await migrate(); // create the tables first, then accept requests
 await ensureAdmin();
+await seedDemoUsers();
 startWorker(); // reads the dispatch queue, outside every HTTP request
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });
 
