@@ -1,7 +1,11 @@
 CREATE TABLE IF NOT EXISTS users (
-  id   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  role text NOT NULL CHECK (role IN ('customer','restaurant','rider','admin')),
-  name text NOT NULL
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  role          text NOT NULL CHECK (role IN ('customer','restaurant','rider','admin')),
+  name          text NOT NULL,
+  email         text UNIQUE,
+  password_hash text,
+  lat           float8,
+  lng           float8
 );
 
 CREATE TABLE IF NOT EXISTS rider_slots (
