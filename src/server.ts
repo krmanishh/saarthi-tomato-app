@@ -3,12 +3,14 @@ import { migrate, pool, redis } from "./db.js";
 import { authRoutes } from "./auth.js";
 import { installErrors } from "./error.js";
 import { evalRoutes } from "./eval.js";
+import { riderRoutes } from "./riders.js";
 
 const app = Fastify({ logger: true });
 
 installErrors(app);
 await app.register(authRoutes);
 await app.register(evalRoutes);
+await app.register(riderRoutes);
 
 app.get("/health", async () => {
   await pool.query("SELECT 1");

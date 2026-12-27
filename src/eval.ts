@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { createUser, signToken, type Role } from "./auth.js";
+import { savePing } from "./riders.js";
 
 type Body = {
   riders: number;
@@ -59,6 +60,7 @@ export async function evalRoutes(app: FastifyInstance) {
               lng,
               capacity,
             });
+            if (role === "rider") await savePing(user.id, { lat, lng });
             const token = await signToken(user);
             return role === "rider"
               ? { id: user.id, token, capacity }
