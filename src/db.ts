@@ -60,5 +60,6 @@ export const logEvent = (
 /** Create the tables when the app starts */
 export async function migrate() {
   const sql = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
-  await pool.query(sql);
+  // The lock makes two servers that start together take turns
+  await pool.query(`SELECT pg_advisory_xact_lock(1); ${sql}`);
 }

@@ -1,4 +1,3 @@
-// Run with: node check.mjs   (the server must be running)
 import { createHmac, randomUUID } from "node:crypto";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";

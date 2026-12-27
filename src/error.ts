@@ -33,6 +33,11 @@ export function installErrors(app: FastifyInstance) {
       error: { code: "INTERNAL_ERROR", message: "Something went wrong" },
     });
   });
+  app.setNotFoundHandler((_req, reply) =>
+    reply
+      .code(404)
+      .send({ error: { code: "NOT_FOUND", message: "No such route" } }),
+  );
 }
 
 export const notFound = (what: string) =>

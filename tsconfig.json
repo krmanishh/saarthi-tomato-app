@@ -7,5 +7,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "check-live.mjs"]
+  "include": ["src", "scripts"]
 }

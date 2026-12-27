@@ -1,3 +1,5 @@
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { SignJWT, jwtVerify } from "jose";
 import { pool, redis } from "./db.js";
@@ -13,6 +15,9 @@ declare module "fastify" {
   }
 }
 
+if (process.env.NODE_ENV === "production" && !process.env.JWT_SECRET) {
+  throw new Error("Set JWT_SECRET"); // the default below is public, so never use it live
+}
 const key = new TextEncoder().encode(process.env.JWT_SECRET ?? "dev-secret");
 
 /** Make a token: "this is user X, a rider", signed with our secret */
@@ -73,9 +78,10 @@ type NewUser = {
   lat?: number;
   lng?: number;
   capacity?: number;
+  email?: string;
+  password?: string;
 };
 
-/** One SQL statement, so a rider can never exist without seats */
 const MENU = {
   names: ["Paneer Butter Masala", "Veg Biryani", "Masala Dosa", "Butter Naan"],
   prices: [240, 180, 90.5, 45],
@@ -86,7 +92,8 @@ export async function createUser(u: NewUser): Promise<Actor> {
   const shop = u.role === "restaurant";
   const { rows } = await pool.query(
     `WITH u AS (
-       INSERT INTO users (role, name, lat, lng) VALUES ($1, $2, $3, $4) RETURNING id
+       INSERT INTO users (role, name, lat, lng, email, password_hash)
+       VALUES ($1, $2, $3, $4, $8, $9) RETURNING id
      ), seats AS (
        INSERT INTO rider_slots (rider_id, slot_no) SELECT id, n FROM u, generate_series(1, $5::int) n
      ), menu AS (
@@ -101,12 +108,119 @@ export async function createUser(u: NewUser): Promise<Actor> {
       u.role === "rider" ? (u.capacity ?? 2) : 0,
       shop ? MENU.names : [],
       shop ? MENU.prices : [],
+      u.email?.toLowerCase(),
+      u.password && (await hash(u.password)),
     ],
   );
   return { id: rows[0].id, role: u.role };
 }
 
+/** Passwords are never stored, only a slow one-way hash with a random salt */
+const slowHash = promisify(scrypt) as (
+  password: string,
+  salt: string,
+  length: number,
+) => Promise<Buffer>;
+
+async function hash(password: string, salt = randomBytes(16).toString("hex")) {
+  return `${salt}:${(await slowHash(password, salt, 32)).toString("hex")}`;
+}
+
+async function matches(password: string, stored: string) {
+  const again = await hash(password, stored.split(":")[0]);
+  return timingSafeEqual(Buffer.from(again), Buffer.from(stored));
+}
+
+/** The admin comes from ADMIN_EMAIL and ADMIN_PASSWORD. Nobody can register as one */
+export async function ensureAdmin() {
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password) return;
+  await pool.query(
+    `INSERT INTO users (role, name, email, password_hash) VALUES ('admin', 'Admin', $1, $2)
+     ON CONFLICT (email) DO UPDATE SET password_hash = $2 WHERE users.role = 'admin'`,
+    [email.toLowerCase(), await hash(password)],
+  );
+}
+
+const registerBody = {
+  type: "object",
+  required: ["role", "name", "email", "password"],
+  properties: {
+    role: { enum: ["customer", "restaurant", "rider"] },
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    email: { type: "string", format: "email", maxLength: 200 },
+    password: { type: "string", minLength: 8, maxLength: 100 },
+    lat: { type: "number", minimum: -85, maximum: 85 },
+    lng: { type: "number", minimum: -180, maximum: 180 },
+    capacity: { type: "integer", minimum: 1, maximum: 10 },
+  },
+};
+const loginBody = {
+  type: "object",
+  required: ["email", "password"],
+  properties: {
+    email: { type: "string", maxLength: 200 },
+    password: { type: "string", maxLength: 100 },
+  },
+};
+
 export async function authRoutes(app: FastifyInstance) {
+  app.post<{ Body: NewUser }>(
+    "/api/auth/register",
+    { schema: { body: registerBody } },
+    async (req, reply) => {
+      await rateLimit(`register:${req.ip}`, 60, 60);
+      const { role, name, email, password, lat, lng, capacity } = req.body;
+      if (role === "restaurant" && (lat == null || lng == null)) {
+        throw new AppError(
+          400,
+          "VALIDATION_ERROR",
+          "A restaurant needs lat and lng",
+        );
+      }
+      const user = await createUser({
+        role,
+        name,
+        email,
+        password,
+        lat,
+        lng,
+        capacity,
+      }).catch((err) => {
+        throw err.code === "23505" // Postgres: email is UNIQUE
+          ? new AppError(409, "EMAIL_TAKEN", "This email is already registered")
+          : err;
+      });
+      return reply.code(201).send({ ...user, token: await signToken(user) });
+    },
+  );
+
+  app.post<{ Body: { email: string; password: string } }>(
+    "/api/auth/login",
+    { schema: { body: loginBody } },
+    async (req) => {
+      const email = req.body.email.toLowerCase();
+      await rateLimit(`login:${email}`, 10, 60); // slows down password guessing
+      const user = (
+        await pool.query(
+          "SELECT id, role, password_hash FROM users WHERE email = $1",
+          [email],
+        )
+      ).rows[0];
+      if (
+        !user?.password_hash ||
+        !(await matches(req.body.password, user.password_hash))
+      ) {
+        throw new AppError(
+          401,
+          "BAD_CREDENTIALS",
+          "Email or password is wrong",
+        ); // never say which one
+      }
+      return { id: user.id, role: user.role, token: await signToken(user) };
+    },
+  );
+
   app.get(
     "/api/auth/me",
     { onRequest: requireRole() },
