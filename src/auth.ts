@@ -58,15 +58,32 @@ type NewUser = {
 };
 
 /** One SQL statement, so a rider can never exist without seats */
+const MENU = {
+  names: ["Paneer Butter Masala", "Veg Biryani", "Masala Dosa", "Butter Naan"],
+  prices: [240, 180, 90.5, 45],
+};
+
+/** One SQL statement, so a rider can never exist without seats, or a restaurant without a menu */
 export async function createUser(u: NewUser): Promise<Actor> {
+  const shop = u.role === "restaurant";
   const { rows } = await pool.query(
     `WITH u AS (
        INSERT INTO users (role, name, lat, lng) VALUES ($1, $2, $3, $4) RETURNING id
      ), seats AS (
        INSERT INTO rider_slots (rider_id, slot_no) SELECT id, n FROM u, generate_series(1, $5::int) n
+     ), menu AS (
+       INSERT INTO menu_items SELECT u.id, m.* FROM u, unnest($6::text[], $7::numeric[]) m
      )
      SELECT id FROM u`,
-    [u.role, u.name, u.lat, u.lng, u.role === "rider" ? (u.capacity ?? 2) : 0],
+    [
+      u.role,
+      u.name,
+      u.lat,
+      u.lng,
+      u.role === "rider" ? (u.capacity ?? 2) : 0,
+      shop ? MENU.names : [],
+      shop ? MENU.prices : [],
+    ],
   );
   return { id: rows[0].id, role: u.role };
 }
