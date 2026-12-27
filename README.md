@@ -2,7 +2,7 @@
 
 When food is ready, the nearest free rider gets an offer within a second. No order goes to two riders, no rider goes over capacity, and the customer sees the rider move live with an ETA.
 
-**Live:** `ADD-YOUR-LIVE-LINK` (API docs at `/docs`) · **Design:** [ARCHITECTURE.md](ARCHITECTURE.md)
+**Live:** [saarthi-f1vj.onrender.com](https://saarthi-f1vj.onrender.com/docs/) (opens the API docs; the first visit can take a minute while the free server wakes up) · **Design:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Run
 
